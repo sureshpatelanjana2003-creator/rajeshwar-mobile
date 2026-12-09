@@ -1,0 +1,1161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum LanguageCode {
+  hi
+  en
+}
+
+enum AccountType {
+  CASH
+  UPI
+  BANK
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK
+}
+
+enum DirectionType {
+  IN
+  OUT
+}
+
+enum TransactionFlowType {
+  RECEIVED
+  PAID
+  TRANSFER
+}
+
+enum TransactionStatus {
+  POSTED
+  PENDING_APPROVAL
+  REVERSED
+}
+
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+  FINANCE_COMPANY
+}
+
+enum AllocationTargetType {
+  SALE
+  PURCHASE
+  EMI_INSTALLMENT
+  FINANCE_SETTLEMENT
+}
+
+enum CustomerLedgerEntryType {
+  SALE_CREDIT
+  PAYMENT
+  ADVANCE
+  REFUND
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum SupplierLedgerEntryType {
+  PURCHASE_CREDIT
+  PAYMENT
+  RETURN
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum LoanType {
+  TAKEN
+  GIVEN
+}
+
+enum LoanStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum CommissionType {
+  PERCENTAGE
+  FIXED
+  NONE
+}
+
+enum FundingMode {
+  THIRD_PARTY_FINANCE
+  SHOP_EMI
+}
+
+enum SettlementStatus {
+  PENDING
+  PARTIAL
+  SETTLED
+}
+
+enum EmiCalculationMethod {
+  FLAT_RATE
+  REDUCING_BALANCE
+  ZERO_COST
+}
+
+enum EmiPlanStatus {
+  ACTIVE
+  COMPLETED
+  DEFAULTED
+  CANCELLED
+}
+
+enum InstallmentStatus {
+  PENDING
+  PARTIAL
+  PAID
+  OVERDUE
+}
+
+enum ProductCategory {
+  MOBILE
+  ACCESSORY
+}
+
+enum ImeiStatus {
+  IN_STOCK
+  SOLD
+  RETURNED
+}
+
+enum SaleType {
+  CASH
+  UPI
+  BANK
+  CREDIT
+  FINANCE
+  MIXED
+}
+
+enum PaymentStatus {
+  PAID
+  PARTIAL
+  UNPAID
+}
+
+enum SaleStatus {
+  POSTED
+  CANCELLED_REVERSED
+}
+
+enum CoaClass {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum LedgerRefType {
+  CASH_UPI_BANK
+  CUSTOMER
+  SUPPLIER
+  FINANCE_COMPANY
+  GENERAL
+}
+
+enum JournalStatus {
+  POSTED
+  REVERSED
+}
+
+enum ReconciliationStatus {
+  OPEN
+  RECONCILED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotificationType {
+  EMI_DUE
+  UDHAAR_OVERDUE
+  APPROVAL_REQUIRED
+  BACKUP_STATUS
+  SYSTEM
+}
+
+enum BackupType {
+  MANUAL
+  SCHEDULED
+}
+
+enum BackupStatus {
+  COMPLETED
+  FAILED
+}
+
+// ============================================================
+// 1. AUTHENTICATION & RBAC
+// ============================================================
+
+model User {
+  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName          String       @map("full_name") @db.VarChar(120)
+  username          String       @unique @db.VarChar(60)
+  phone             String?      @db.VarChar(20)
+  email             String?      @db.VarChar(120)
+  passwordHash      String       @map("password_hash") @db.Text
+  isActive          Boolean      @default(true) @map("is_active")
+  preferredLanguage LanguageCode @default(hi) @map("preferred_language")
+  lastLoginAt       DateTime?    @map("last_login_at") @db.Timestamptz(6)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userRoles              UserRole[]
+  sessions               Session[]
+  auditLogs              AuditLog[]
+  notifications          Notification[]
+  createdTransactions    Transaction[]    @relation("TxnCreatedBy")
+  approvedTransactions   Transaction[]    @relation("TxnApprovedBy")
+  reversedTransactions   Transaction[]    @relation("TxnReversedBy")
+  createdCustomers       Customer[]
+  createdSuppliers       Supplier[]
+  createdSales           Sale[]
+  createdPurchases       Purchase[]
+  createdJournalEntries  JournalEntry[]
+  createdExpenses        Expense[]        @relation("ExpenseCreatedBy")
+  approvedExpenses       Expense[]        @relation("ExpenseApprovedBy")
+  createdPayments        Payment[]
+  createdEmiPlans        EmiPlan[]
+  createdEmiCollections  EmiCollection[]
+  dailyClosings          DailyClosing[]
+  reconciliations        BankReconciliation[]
+  backups                Backup[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique @db.VarChar(40)
+  name        String   @db.VarChar(80)
+  description String?  @db.Text
+  isSystem    Boolean  @default(true) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique @db.VarChar(80)
+  module      String   @db.VarChar(60)
+  description String?  @db.Text
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  id           String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Session {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @map("refresh_token_hash") @db.Text
+  deviceInfo       String?   @map("device_info") @db.VarChar(255)
+  ipAddress        String?   @map("ip_address") @db.VarChar(64)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("sessions")
+}
+
+// ============================================================
+// 2. BUSINESS MASTERS
+// ============================================================
+
+model ShopSetting {
+  id                       String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  shopName                 String       @map("shop_name") @db.VarChar(160)
+  shopNameHi               String?      @map("shop_name_hi") @db.VarChar(160)
+  ownerName                String       @map("owner_name") @db.VarChar(120)
+  phone                    String       @db.VarChar(20)
+  address                  String?      @db.Text
+  gstin                    String?      @db.VarChar(20)
+  invoicePrefix            String       @default("INV") @map("invoice_prefix") @db.VarChar(20)
+  defaultLanguage          LanguageCode @default(hi) @map("default_language")
+  financialYearStartMonth  Int          @default(4) @map("financial_year_start_month")
+  staffApprovalThreshold   Decimal      @default(0) @map("staff_approval_threshold") @db.Decimal(14, 2)
+  updatedAt                DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("shop_settings")
+}
+
+model Customer {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerCode     String   @unique @map("customer_code") @db.VarChar(30)
+  name             String   @db.VarChar(140)
+  mobile           String   @unique @db.VarChar(20)
+  altMobile        String?  @map("alt_mobile") @db.VarChar(20)
+  address          String?  @db.Text
+  registrationDate DateTime @default(now()) @map("registration_date") @db.Date
+  creditLimit      Decimal  @default(0) @map("credit_limit") @db.Decimal(14, 2)
+  notes            String?  @db.Text
+  isActive         Boolean  @default(true) @map("is_active")
+  createdBy        String?  @map("created_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  creator       User?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  sales         Sale[]
+  payments      Payment[]
+  transactions  Transaction[]
+  ledgerEntries CustomerLedger[]
+  financeSales  FinanceSale[]
+  emiPlans      EmiPlan[]
+
+  @@index([name])
+  @@index([mobile])
+  @@map("customers")
+}
+
+model Supplier {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supplierCode  String   @unique @map("supplier_code") @db.VarChar(30)
+  name          String   @db.VarChar(140)
+  contactPerson String?  @map("contact_person") @db.VarChar(120)
+  mobile        String   @db.VarChar(20)
+  address       String?  @db.Text
+  gstin         String?  @db.VarChar(20)
+  notes         String?  @db.Text
+  isActive      Boolean  @default(true) @map("is_active")
+  createdBy     String?  @map("created_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  creator       User?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  purchases     Purchase[]
+  payments      Payment[]
+  transactions  Transaction[]
+  ledgerEntries SupplierLedger[]
+
+  @@index([name])
+  @@map("suppliers")
+}
+
+model Product {
+  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sku                  String          @unique @db.VarChar(50)
+  brand                String          @db.VarChar(80)
+  model                String          @db.VarChar(120)
+  variant              String?         @db.VarChar(80)
+  category             ProductCategory @default(MOBILE)
+  defaultPurchasePrice Decimal         @default(0) @map("default_purchase_price") @db.Decimal(14, 2)
+  defaultSellingPrice  Decimal         @default(0) @map("default_selling_price") @db.Decimal(14, 2)
+  trackImei            Boolean         @default(true) @map("track_imei")
+  isActive             Boolean         @default(true) @map("is_active")
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  imeis         ProductImei[]
+  saleItems     SaleItem[]
+  purchaseItems PurchaseItem[]
+
+  @@index([brand, model])
+  @@map("products")
+}
+
+model ProductImei {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId      String     @map("product_id") @db.Uuid
+  purchaseItemId String?    @map("purchase_item_id") @db.Uuid
+  imei1          String     @unique @map("imei_1") @db.VarChar(30)
+  imei2          String?    @map("imei_2") @db.VarChar(30)
+  serialNo       String?    @map("serial_no") @db.VarChar(60)
+  purchasePrice  Decimal    @map("purchase_price") @db.Decimal(14, 2)
+  sellingPrice   Decimal    @default(0) @map("selling_price") @db.Decimal(14, 2)
+  status         ImeiStatus @default(IN_STOCK)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  product      Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  purchaseItem PurchaseItem? @relation(fields: [purchaseItemId], references: [id], onDelete: SetNull)
+  saleItems    SaleItem[]
+
+  @@index([productId, status])
+  @@map("product_imei")
+}
+
+// ============================================================
+// 3. FINANCE, TREASURY & LEDGERS
+// ============================================================
+
+model Account {
+  id                  String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                String      @unique @db.VarChar(30)
+  name                String      @db.VarChar(120)
+  accountType         AccountType @map("account_type")
+  bankName            String?     @map("bank_name") @db.VarChar(120)
+  accountNumberMasked String?     @map("account_number_masked") @db.VarChar(40)
+  ifsc                String?     @db.VarChar(20)
+  upiId               String?     @map("upi_id") @db.VarChar(100)
+  openingBalance      Decimal     @default(0) @map("opening_balance") @db.Decimal(14, 2)
+  currentBalance      Decimal     @default(0) @map("current_balance") @db.Decimal(14, 2)
+  coaId               String      @map("coa_id") @db.Uuid
+  isDefault           Boolean     @default(false) @map("is_default")
+  isActive            Boolean     @default(true) @map("is_active")
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  coa                 ChartOfAccount       @relation(fields: [coaId], references: [id], onDelete: Restrict)
+  accountTransactions AccountTransaction[]
+  sourceTransactions  Transaction[]        @relation("TxnSourceAccount")
+  targetTransactions  Transaction[]        @relation("TxnTargetAccount")
+  payments            Payment[]
+  salePayments        SalePayment[]
+  emiCollections      EmiCollection[]
+  financeSettlements  FinanceSettlement[]
+  expenses            Expense[]
+  loans               Loan[]
+  reconciliations     BankReconciliation[]
+
+  @@index([accountType, isActive])
+  @@map("accounts")
+}
+
+model AccountTransaction {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId     String        @map("account_id") @db.Uuid
+  transactionId String        @map("transaction_id") @db.Uuid
+  direction     DirectionType
+  amount        Decimal       @db.Decimal(14, 2)
+  balanceBefore Decimal       @map("balance_before") @db.Decimal(14, 2)
+  balanceAfter  Decimal       @map("balance_after") @db.Decimal(14, 2)
+  referenceNo   String?       @map("reference_no") @db.VarChar(100)
+  occurredAt    DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdBy     String        @map("created_by") @db.Uuid
+
+  account     Account     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, occurredAt])
+  @@map("account_transactions")
+}
+
+model TransactionCategory {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code         String              @unique @db.VarChar(50)
+  nameEn       String              @map("name_en") @db.VarChar(100)
+  nameHi       String              @map("name_hi") @db.VarChar(100)
+  flowType     TransactionFlowType @map("flow_type")
+  defaultCoaId String              @map("default_coa_id") @db.Uuid
+  isSystem     Boolean             @default(true) @map("is_system")
+  isActive     Boolean             @default(true) @map("is_active")
+
+  defaultCoa   ChartOfAccount @relation(fields: [defaultCoaId], references: [id], onDelete: Restrict)
+  transactions Transaction[]
+  expenses     Expense[]
+
+  @@map("transaction_categories")
+}
+
+model Transaction {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transactionNo   String              @unique @map("transaction_no") @db.VarChar(40)
+  txnDate         DateTime            @map("txn_date") @db.Date
+  txnTime         DateTime            @default(now()) @map("txn_time") @db.Timestamptz(6)
+  flowType        TransactionFlowType @map("flow_type")
+  subType         String              @map("sub_type") @db.VarChar(50)
+  amount          Decimal             @db.Decimal(14, 2)
+  paymentMethod   PaymentMethod       @map("payment_method")
+  accountId       String              @map("account_id") @db.Uuid
+  targetAccountId String?             @map("target_account_id") @db.Uuid
+  categoryId      String?             @map("category_id") @db.Uuid
+  customerId      String?             @map("customer_id") @db.Uuid
+  supplierId      String?             @map("supplier_id") @db.Uuid
+  referenceNo     String?             @map("reference_no") @db.VarChar(100)
+  description     String              @db.Text
+  notes           String?             @db.Text
+  status          TransactionStatus   @default(POSTED)
+  idempotencyKey  String?             @unique @map("idempotency_key") @db.VarChar(100)
+  journalEntryId  String?             @map("journal_entry_id") @db.Uuid
+  createdBy       String              @map("created_by") @db.Uuid
+  approvedBy      String?             @map("approved_by") @db.Uuid
+  reversedBy      String?             @map("reversed_by") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  account             Account              @relation("TxnSourceAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  targetAccount       Account?             @relation("TxnTargetAccount", fields: [targetAccountId], references: [id], onDelete: Restrict)
+  category            TransactionCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  customer            Customer?            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier            Supplier?            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  journalEntry        JournalEntry?        @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  creator             User                 @relation("TxnCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  approver            User?                @relation("TxnApprovedBy", fields: [approvedBy], references: [id], onDelete: SetNull)
+  reverser            User?                @relation("TxnReversedBy", fields: [reversedBy], references: [id], onDelete: SetNull)
+  accountTransactions AccountTransaction[]
+  payments            Payment[]
+  emiCollections      EmiCollection[]
+  financeSettlements  FinanceSettlement[]
+  expenses            Expense[]
+
+  @@index([txnDate, flowType])
+  @@index([customerId])
+  @@index([supplierId])
+  @@map("transactions")
+}
+
+model Payment {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  receiptNo         String        @unique @map("receipt_no") @db.VarChar(40)
+  partyType         PartyType     @map("party_type")
+  customerId        String?       @map("customer_id") @db.Uuid
+  supplierId        String?       @map("supplier_id") @db.Uuid
+  financeCompanyId  String?       @map("finance_company_id") @db.Uuid
+  accountId         String        @map("account_id") @db.Uuid
+  paymentMethod     PaymentMethod @map("payment_method")
+  amount            Decimal       @db.Decimal(14, 2)
+  unallocatedAmount Decimal       @default(0) @map("unallocated_amount") @db.Decimal(14, 2)
+  isAdvance         Boolean       @default(false) @map("is_advance")
+  paymentDate       DateTime      @map("payment_date") @db.Date
+  referenceNo       String?       @map("reference_no") @db.VarChar(100)
+  notes             String?       @db.Text
+  transactionId     String?       @map("transaction_id") @db.Uuid
+  createdBy         String        @map("created_by") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  customer       Customer?           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier       Supplier?           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  financeCompany FinanceCompany?     @relation(fields: [financeCompanyId], references: [id], onDelete: Restrict)
+  account        Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transaction    Transaction?        @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  creator        User                @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  allocations    PaymentAllocation[]
+  salePayments   SalePayment[]
+  emiCollections EmiCollection[]
+
+  @@index([customerId, paymentDate])
+  @@index([supplierId, paymentDate])
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId       String               @map("payment_id") @db.Uuid
+  targetType      AllocationTargetType @map("target_type")
+  targetId        String               @map("target_id") @db.Uuid
+  allocatedAmount Decimal              @map("allocated_amount") @db.Decimal(14, 2)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([targetType, targetId])
+  @@map("payment_allocations")
+}
+
+model CustomerLedger {
+  id             String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerId     String                  @map("customer_id") @db.Uuid
+  entryDate      DateTime                @map("entry_date") @db.Date
+  entryType      CustomerLedgerEntryType @map("entry_type")
+  referenceType  String                  @map("reference_type") @db.VarChar(40)
+  referenceId    String                  @map("reference_id") @db.Uuid
+  debitAmount    Decimal                 @default(0) @map("debit_amount") @db.Decimal(14, 2)
+  creditAmount   Decimal                 @default(0) @map("credit_amount") @db.Decimal(14, 2)
+  runningBalance Decimal                 @map("running_balance") @db.Decimal(14, 2)
+  dueDate        DateTime?               @map("due_date") @db.Date
+  notes          String?                 @db.Text
+  createdBy      String                  @map("created_by") @db.Uuid
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, entryDate, createdAt])
+  @@index([dueDate])
+  @@map("customer_ledger")
+}
+
+model SupplierLedger {
+  id             String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supplierId     String                  @map("supplier_id") @db.Uuid
+  entryDate      DateTime                @map("entry_date") @db.Date
+  entryType      SupplierLedgerEntryType @map("entry_type")
+  referenceType  String                  @map("reference_type") @db.VarChar(40)
+  referenceId    String                  @map("reference_id") @db.Uuid
+  debitAmount    Decimal                 @default(0) @map("debit_amount") @db.Decimal(14, 2)
+  creditAmount   Decimal                 @default(0) @map("credit_amount") @db.Decimal(14, 2)
+  runningBalance Decimal                 @map("running_balance") @db.Decimal(14, 2)
+  notes          String?                 @db.Text
+  createdBy      String                  @map("created_by") @db.Uuid
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@index([supplierId, entryDate, createdAt])
+  @@map("supplier_ledger")
+}
+
+model Loan {
+  id                String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lenderName        String     @map("lender_name") @db.VarChar(140)
+  loanType          LoanType   @map("loan_type")
+  principalAmount   Decimal    @map("principal_amount") @db.Decimal(14, 2)
+  interestRate      Decimal    @default(0) @map("interest_rate") @db.Decimal(5, 2)
+  startDate         DateTime   @map("start_date") @db.Date
+  dueDate           DateTime?  @map("due_date") @db.Date
+  outstandingAmount Decimal    @map("outstanding_amount") @db.Decimal(14, 2)
+  accountId         String     @map("account_id") @db.Uuid
+  status            LoanStatus @default(ACTIVE)
+  notes             String?    @db.Text
+  createdBy         String     @map("created_by") @db.Uuid
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@map("loans")
+}
+
+// ============================================================
+// 4. FINANCE COMPANY & EMI
+// ============================================================
+
+model FinanceCompany {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String         @unique @db.VarChar(140)
+  contactPerson      String?        @map("contact_person") @db.VarChar(120)
+  phone              String?        @db.VarChar(20)
+  email              String?        @db.VarChar(120)
+  bankAccountDetails String?        @map("bank_account_details") @db.Text
+  commissionType     CommissionType @default(NONE) @map("commission_type")
+  commissionValue    Decimal        @default(0) @map("commission_value") @db.Decimal(14, 2)
+  settlementDays     Int            @default(3) @map("settlement_days")
+  notes              String?        @db.Text
+  isActive           Boolean        @default(true) @map("is_active")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  financeSales       FinanceSale[]
+  financeSettlements FinanceSettlement[]
+  payments           Payment[]
+
+  @@map("finance_companies")
+}
+
+model FinanceSale {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  saleId            String           @unique @map("sale_id") @db.Uuid
+  customerId        String           @map("customer_id") @db.Uuid
+  financeCompanyId  String?          @map("finance_company_id") @db.Uuid
+  fundingMode       FundingMode      @map("funding_mode")
+  financeRefNo      String?          @map("finance_ref_no") @db.VarChar(80)
+  totalSellingPrice Decimal          @map("total_selling_price") @db.Decimal(14, 2)
+  downPayment       Decimal          @default(0) @map("down_payment") @db.Decimal(14, 2)
+  financePrincipal  Decimal          @map("finance_principal") @db.Decimal(14, 2)
+  processingFee     Decimal          @default(0) @map("processing_fee") @db.Decimal(14, 2)
+  interestAmount    Decimal          @default(0) @map("interest_amount") @db.Decimal(14, 2)
+  commissionAmount  Decimal          @default(0) @map("commission_amount") @db.Decimal(14, 2)
+  settlementStatus  SettlementStatus @default(PENDING) @map("settlement_status")
+  settledAmount     Decimal          @default(0) @map("settled_amount") @db.Decimal(14, 2)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sale           Sale                @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  customer       Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  financeCompany FinanceCompany?     @relation(fields: [financeCompanyId], references: [id], onDelete: Restrict)
+  emiPlans       EmiPlan[]
+  settlements    FinanceSettlement[]
+
+  @@index([financeCompanyId, settlementStatus])
+  @@map("finance_sales")
+}
+
+model EmiPlan {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  financeSaleId      String               @map("finance_sale_id") @db.Uuid
+  customerId         String               @map("customer_id") @db.Uuid
+  calculationMethod  EmiCalculationMethod @default(FLAT_RATE) @map("calculation_method")
+  principalAmount    Decimal              @map("principal_amount") @db.Decimal(14, 2)
+  annualInterestRate Decimal              @default(0) @map("annual_interest_rate") @db.Decimal(6, 2)
+  processingFee      Decimal              @default(0) @map("processing_fee") @db.Decimal(14, 2)
+  tenureMonths       Int                  @map("tenure_months")
+  emiAmount          Decimal              @map("emi_amount") @db.Decimal(14, 2)
+  totalPayable       Decimal              @map("total_payable") @db.Decimal(14, 2)
+  firstDueDate       DateTime             @map("first_due_date") @db.Date
+  lastDueDate        DateTime             @map("last_due_date") @db.Date
+  status             EmiPlanStatus        @default(ACTIVE)
+  createdBy          String               @map("created_by") @db.Uuid
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  financeSale  FinanceSale     @relation(fields: [financeSaleId], references: [id], onDelete: Restrict)
+  customer     Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  creator      User            @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  installments EmiInstallment[]
+  collections  EmiCollection[]
+
+  @@index([customerId, status])
+  @@map("emi_plans")
+}
+
+model EmiInstallment {
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emiPlanId          String            @map("emi_plan_id") @db.Uuid
+  installmentNo      Int               @map("installment_no")
+  dueDate            DateTime          @map("due_date") @db.Date
+  principalComponent Decimal           @map("principal_component") @db.Decimal(14, 2)
+  interestComponent  Decimal           @map("interest_component") @db.Decimal(14, 2)
+  amountDue          Decimal           @map("amount_due") @db.Decimal(14, 2)
+  amountPaid         Decimal           @default(0) @map("amount_paid") @db.Decimal(14, 2)
+  lateFee            Decimal           @default(0) @map("late_fee") @db.Decimal(14, 2)
+  status             InstallmentStatus @default(PENDING)
+  paidAt             DateTime?         @map("paid_at") @db.Timestamptz(6)
+
+  emiPlan     EmiPlan         @relation(fields: [emiPlanId], references: [id], onDelete: Restrict)
+  collections EmiCollection[]
+
+  @@unique([emiPlanId, installmentNo])
+  @@index([dueDate, status])
+  @@map("emi_installments")
+}
+
+model EmiCollection {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emiInstallmentId String        @map("emi_installment_id") @db.Uuid
+  emiPlanId        String        @map("emi_plan_id") @db.Uuid
+  paymentId        String        @map("payment_id") @db.Uuid
+  transactionId    String        @map("transaction_id") @db.Uuid
+  collectedAmount  Decimal       @map("collected_amount") @db.Decimal(14, 2)
+  collectionDate   DateTime      @map("collection_date") @db.Date
+  paymentMethod    PaymentMethod @map("payment_method")
+  accountId        String        @map("account_id") @db.Uuid
+  receiptNo        String        @unique @map("receipt_no") @db.VarChar(40)
+  notes            String?       @db.Text
+  collectedBy      String        @map("collected_by") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  installment EmiInstallment @relation(fields: [emiInstallmentId], references: [id], onDelete: Restrict)
+  emiPlan     EmiPlan        @relation(fields: [emiPlanId], references: [id], onDelete: Restrict)
+  payment     Payment        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  transaction Transaction    @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  account     Account        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  collector   User           @relation(fields: [collectedBy], references: [id], onDelete: Restrict)
+
+  @@map("emi_collections")
+}
+
+model FinanceSettlement {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  financeCompanyId String   @map("finance_company_id") @db.Uuid
+  financeSaleId    String   @map("finance_sale_id") @db.Uuid
+  settlementDate   DateTime @map("settlement_date") @db.Date
+  grossPrincipal   Decimal  @map("gross_principal") @db.Decimal(14, 2)
+  deductedCharges  Decimal  @default(0) @map("deducted_charges") @db.Decimal(14, 2)
+  commissionAdded  Decimal  @default(0) @map("commission_added") @db.Decimal(14, 2)
+  netReceived      Decimal  @map("net_received") @db.Decimal(14, 2)
+  accountId        String   @map("account_id") @db.Uuid
+  referenceNo      String?  @map("reference_no") @db.VarChar(100)
+  transactionId    String   @map("transaction_id") @db.Uuid
+  createdBy        String   @map("created_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  financeCompany FinanceCompany @relation(fields: [financeCompanyId], references: [id], onDelete: Restrict)
+  financeSale    FinanceSale    @relation(fields: [financeSaleId], references: [id], onDelete: Restrict)
+  account        Account        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  transaction    Transaction    @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@map("finance_settlements")
+}
+
+// ============================================================
+// 5. SALES & PURCHASES
+// ============================================================
+
+model Sale {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoiceNo      String        @unique @map("invoice_no") @db.VarChar(40)
+  saleDate       DateTime      @map("sale_date") @db.Date
+  customerId     String        @map("customer_id") @db.Uuid
+  saleType       SaleType      @map("sale_type")
+  subtotal       Decimal       @db.Decimal(14, 2)
+  discountAmount Decimal       @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  taxAmount      Decimal       @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  totalAmount    Decimal       @map("total_amount") @db.Decimal(14, 2)
+  paidAmount     Decimal       @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  balanceDue     Decimal       @default(0) @map("balance_due") @db.Decimal(14, 2)
+  totalCost      Decimal       @default(0) @map("total_cost") @db.Decimal(14, 2)
+  grossProfit    Decimal       @default(0) @map("gross_profit") @db.Decimal(14, 2)
+  paymentStatus  PaymentStatus @map("payment_status")
+  notes          String?       @db.Text
+  status         SaleStatus    @default(POSTED)
+  journalEntryId String?       @map("journal_entry_id") @db.Uuid
+  createdBy      String        @map("created_by") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry? @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  creator      User          @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  items        SaleItem[]
+  payments     SalePayment[]
+  financeSale  FinanceSale?
+
+  @@index([saleDate])
+  @@index([customerId, paymentStatus])
+  @@map("sales")
+}
+
+model SaleItem {
+  id            String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  saleId        String  @map("sale_id") @db.Uuid
+  productId     String? @map("product_id") @db.Uuid
+  productImeiId String? @map("product_imei_id") @db.Uuid
+  brand         String  @db.VarChar(80)
+  model         String  @db.VarChar(120)
+  imeiSnapshot  String? @map("imei_snapshot") @db.VarChar(30)
+  quantity      Int     @default(1)
+  purchasePrice Decimal @map("purchase_price") @db.Decimal(14, 2)
+  sellingPrice  Decimal @map("selling_price") @db.Decimal(14, 2)
+  lineTotal     Decimal @map("line_total") @db.Decimal(14, 2)
+  lineProfit    Decimal @map("line_profit") @db.Decimal(14, 2)
+
+  sale        Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product     Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productImei ProductImei? @relation(fields: [productImeiId], references: [id], onDelete: Restrict)
+
+  @@map("sale_items")
+}
+
+model SalePayment {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  saleId        String        @map("sale_id") @db.Uuid
+  paymentId     String        @map("payment_id") @db.Uuid
+  accountId     String        @map("account_id") @db.Uuid
+  paymentMethod PaymentMethod @map("payment_method")
+  amount        Decimal       @db.Decimal(14, 2)
+  paidAt        DateTime      @default(now()) @map("paid_at") @db.Timestamptz(6)
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@map("sale_payments")
+}
+
+model Purchase {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  billNo         String        @map("bill_no") @db.VarChar(50)
+  purchaseDate   DateTime      @map("purchase_date") @db.Date
+  supplierId     String        @map("supplier_id") @db.Uuid
+  totalAmount    Decimal       @map("total_amount") @db.Decimal(14, 2)
+  paidAmount     Decimal       @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  balanceDue     Decimal       @default(0) @map("balance_due") @db.Decimal(14, 2)
+  paymentStatus  PaymentStatus @map("payment_status")
+  notes          String?       @db.Text
+  journalEntryId String?       @map("journal_entry_id") @db.Uuid
+  createdBy      String        @map("created_by") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  supplier     Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry?  @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  creator      User           @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  items        PurchaseItem[]
+
+  @@index([purchaseDate])
+  @@index([supplierId])
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  purchaseId String  @map("purchase_id") @db.Uuid
+  productId  String  @map("product_id") @db.Uuid
+  quantity   Int
+  unitCost   Decimal @map("unit_cost") @db.Decimal(14, 2)
+  lineTotal  Decimal @map("line_total") @db.Decimal(14, 2)
+
+  purchase Purchase      @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  product  Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  imeis    ProductImei[]
+
+  @@map("purchase_items")
+}
+
+// ============================================================
+// 6. DOUBLE-ENTRY ACCOUNTING & CLOSING
+// ============================================================
+
+model ChartOfAccount {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code          String        @unique @db.VarChar(20)
+  nameEn        String        @map("name_en") @db.VarChar(120)
+  nameHi        String        @map("name_hi") @db.VarChar(120)
+  accountClass  CoaClass      @map("account_class")
+  parentId      String?       @map("parent_id") @db.Uuid
+  normalBalance NormalBalance @map("normal_balance")
+  isSystem      Boolean       @default(true) @map("is_system")
+  isActive      Boolean       @default(true) @map("is_active")
+
+  parent         ChartOfAccount?       @relation("CoaHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children       ChartOfAccount[]      @relation("CoaHierarchy")
+  accounts       Account[]
+  categories     TransactionCategory[]
+  ledgerAccounts LedgerAccount[]
+  journalLines   JournalLine[]
+
+  @@map("chart_of_accounts")
+}
+
+model LedgerAccount {
+  id                   String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  coaId                String        @map("coa_id") @db.Uuid
+  name                 String        @db.VarChar(140)
+  referenceType        LedgerRefType @map("reference_type")
+  referenceId          String?       @map("reference_id") @db.Uuid
+  currentDebitBalance  Decimal       @default(0) @map("current_debit_balance") @db.Decimal(14, 2)
+  currentCreditBalance Decimal       @default(0) @map("current_credit_balance") @db.Decimal(14, 2)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  coa          ChartOfAccount @relation(fields: [coaId], references: [id], onDelete: Restrict)
+  journalLines JournalLine[]
+
+  @@index([coaId])
+  @@index([referenceType, referenceId])
+  @@map("ledger_accounts")
+}
+
+model JournalEntry {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entryNo         String        @unique @map("entry_no") @db.VarChar(40)
+  entryDate       DateTime      @map("entry_date") @db.Date
+  sourceType      String        @map("source_type") @db.VarChar(50)
+  sourceId        String        @map("source_id") @db.Uuid
+  description     String        @db.Text
+  totalDebit      Decimal       @map("total_debit") @db.Decimal(14, 2)
+  totalCredit     Decimal       @map("total_credit") @db.Decimal(14, 2)
+  status          JournalStatus @default(POSTED)
+  reversedEntryId String?       @map("reversed_entry_id") @db.Uuid
+  createdBy       String        @map("created_by") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  creator       User           @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  reversedEntry JournalEntry?  @relation("JournalReversal", fields: [reversedEntryId], references: [id], onDelete: Restrict)
+  reversals     JournalEntry[] @relation("JournalReversal")
+  lines         JournalLine[]
+  transactions  Transaction[]
+  sales         Sale[]
+  purchases     Purchase[]
+
+  @@index([entryDate])
+  @@index([sourceType, sourceId])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id              String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  journalEntryId  String  @map("journal_entry_id") @db.Uuid
+  coaId           String  @map("coa_id") @db.Uuid
+  ledgerAccountId String? @map("ledger_account_id") @db.Uuid
+  debitAmount     Decimal @default(0) @map("debit_amount") @db.Decimal(14, 2)
+  creditAmount    Decimal @default(0) @map("credit_amount") @db.Decimal(14, 2)
+  lineDescription String? @map("line_description") @db.Text
+
+  journalEntry  JournalEntry   @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  coa           ChartOfAccount @relation(fields: [coaId], references: [id], onDelete: Restrict)
+  ledgerAccount LedgerAccount? @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+
+  @@index([journalEntryId])
+  @@index([coaId])
+  @@map("journal_lines")
+}
+
+model DailyClosing {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  closingDate       DateTime @unique @map("closing_date") @db.Date
+  openingCash       Decimal  @map("opening_cash") @db.Decimal(14, 2)
+  openingUpi        Decimal  @map("opening_upi") @db.Decimal(14, 2)
+  openingBank       Decimal  @map("opening_bank") @db.Decimal(14, 2)
+  totalReceived     Decimal  @map("total_received") @db.Decimal(14, 2)
+  totalPaid         Decimal  @map("total_paid") @db.Decimal(14, 2)
+  expectedCash      Decimal  @map("expected_cash") @db.Decimal(14, 2)
+  actualCountedCash Decimal  @map("actual_counted_cash") @db.Decimal(14, 2)
+  cashVariance      Decimal  @map("cash_variance") @db.Decimal(14, 2)
+  closingUpi        Decimal  @map("closing_upi") @db.Decimal(14, 2)
+  closingBank       Decimal  @map("closing_bank") @db.Decimal(14, 2)
+  notes             String?  @db.Text
+  closedBy          String   @map("closed_by") @db.Uuid
+  closedAt          DateTime @default(now()) @map("closed_at") @db.Timestamptz(6)
+
+  closer User @relation(fields: [closedBy], references: [id], onDelete: Restrict)
+
+  @@map("daily_closings")
+}
+
+model BankReconciliation {
+  id                      String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId               String               @map("account_id") @db.Uuid
+  statementFrom           DateTime             @map("statement_from") @db.Date
+  statementTo             DateTime             @map("statement_to") @db.Date
+  statementClosingBalance Decimal              @map("statement_closing_balance") @db.Decimal(14, 2)
+  bookClosingBalance      Decimal              @map("book_closing_balance") @db.Decimal(14, 2)
+  unreconciledDifference  Decimal              @map("unreconciled_difference") @db.Decimal(14, 2)
+  status                  ReconciliationStatus @default(OPEN)
+  notes                   String?              @db.Text
+  reconciledBy            String               @map("reconciled_by") @db.Uuid
+  reconciledAt            DateTime             @default(now()) @map("reconciled_at") @db.Timestamptz(6)
+
+  account    Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  reconciler User    @relation(fields: [reconciledBy], references: [id], onDelete: Restrict)
+
+  @@map("bank_reconciliations")
+}
+
+// ============================================================
+// 7. OPERATIONS, SECURITY & SYSTEM
+// ============================================================
+
+model Expense {
+  id                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  expenseNo           String         @unique @map("expense_no") @db.VarChar(40)
+  expenseDate         DateTime       @map("expense_date") @db.Date
+  categoryId          String         @map("category_id") @db.Uuid
+  amount              Decimal        @db.Decimal(14, 2)
+  accountId           String         @map("account_id") @db.Uuid
+  paymentMethod       PaymentMethod  @map("payment_method")
+  vendorName          String?        @map("vendor_name") @db.VarChar(140)
+  description         String         @db.Text
+  receiptAttachmentId String?        @map("receipt_attachment_id") @db.Uuid
+  approvalStatus      ApprovalStatus @default(APPROVED) @map("approval_status")
+  approvedBy          String?        @map("approved_by") @db.Uuid
+  transactionId       String?        @map("transaction_id") @db.Uuid
+  createdBy           String         @map("created_by") @db.Uuid
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  category          TransactionCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  account           Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  receiptAttachment Attachment?         @relation(fields: [receiptAttachmentId], references: [id], onDelete: SetNull)
+  transaction       Transaction?        @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  creator           User                @relation("ExpenseCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  approver          User?               @relation("ExpenseApprovedBy", fields: [approvedBy], references: [id], onDelete: SetNull)
+
+  @@index([expenseDate, approvalStatus])
+  @@map("expenses")
+}
+
+model Attachment {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityType       String   @map("entity_type") @db.VarChar(50)
+  entityId         String   @map("entity_id") @db.Uuid
+  originalFilename String   @map("original_filename") @db.VarChar(255)
+  storedFilename   String   @map("stored_filename") @db.VarChar(255)
+  mimeType         String   @map("mime_type") @db.VarChar(100)
+  fileSize         Int      @map("file_size")
+  sha256Hash       String   @map("sha256_hash") @db.VarChar(64)
+  storagePath      String   @map("storage_path") @db.Text
+  uploadedBy       String   @map("uploaded_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  expenses Expense[]
+
+  @@index([entityType, entityId])
+  @@map("attachments")
+}
+
+model Notification {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  titleEn   String           @map("title_en") @db.VarChar(160)
+  titleHi   String           @map("title_hi") @db.VarChar(160)
+  bodyEn    String           @map("body_en") @db.Text
+  bodyHi    String           @map("body_hi") @db.Text
+  isRead    Boolean          @default(false) @map("is_read")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String   @db.VarChar(80)
+  entityType String   @map("entity_type") @db.VarChar(60)
+  entityId   String?  @map("entity_id") @db.Uuid
+  oldValues  Json?    @map("old_values") @db.JsonB
+  newValues  Json?    @map("new_values") @db.JsonB
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.Text
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Backup {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  backupType     BackupType   @map("backup_type")
+  fileName       String       @map("file_name") @db.VarChar(255)
+  fileSize       BigInt       @map("file_size")
+  sha256Checksum String       @map("sha256_checksum") @db.VarChar(64)
+  status         BackupStatus
+  notes          String?      @db.Text
+  createdBy      String?      @map("created_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@map("backups")
+}
+
+model AppSetting {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key       String   @unique @db.VarChar(100)
+  value     Json     @db.JsonB
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_settings")
+}
