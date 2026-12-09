@@ -69,6 +69,14 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
+    if (text.trim().startsWith('<')) {
+      throw new ApiError(
+        res.status,
+        res.status === 404
+          ? 'Backend API is not connected (404). Please configure NEXT_PUBLIC_API_URL in Vercel.'
+          : `Server returned an unexpected HTML response (HTTP ${res.status}).`,
+      );
+    }
     throw new ApiError(res.status, text || `HTTP ${res.status}`);
   }
 
